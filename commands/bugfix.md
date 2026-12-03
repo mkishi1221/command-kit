@@ -123,8 +123,9 @@ Using all the compiled research, present:
   - What specifically will change
   - Files and functions affected
 - **Regression test plan:**
-  - Tests to add to prevent recurrence
-  - Edge cases to cover
+  - A test that reproduces the bug (fails before the fix, passes after) — the core regression guard
+  - Further tests to prevent recurrence, and edge cases to cover
+  - Type each test: unit | integration | component (UI interaction) | db/RLS (pgTAP) | e2e — pick what actually exercises the fix, not the easiest to mock. If the fix changes an RLS policy, a db/RLS (pgTAP) test is mandatory (a mocked integration test cannot prove denial); if it fixes stateful UI, prefer a component test over asserting on the handler in isolation.
 - **Review checklist** — address each dimension that applies to this fix (mark irrelevant ones "N/A"). This maps directly to what `/review` checks, so planning for it avoids rework:
   - **Security:**
     - Auth & authorization: does the fix maintain session verification, resource ownership checks, fail-closed patterns?
@@ -164,10 +165,11 @@ Create issue with `gh issue create`:
     ## Regression Tests
     - [ ] Test: [description of what to test]
       - File: [test file path]
+      - Type: unit | integration | component | db/RLS (pgTAP) | e2e
       - Scenario: [what the test verifies]
       - Why: [how this prevents the bug from recurring]
     ```
-    Include edge cases and boundary conditions that should be covered.
+    Include edge cases and boundary conditions that should be covered. At least one test must reproduce the bug (fail before the fix, pass after). If the fix changes an RLS policy, a db/RLS (pgTAP) test is mandatory.
   - **If the fix involves ANY UI changes, include a UI proposal** with:
     - **References** — the existing component/pattern being fixed and the Design System doc, so the fix matches the current UI
     - **ASCII layout** — before/after showing the fix, component hierarchy, and key states

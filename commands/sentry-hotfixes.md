@@ -52,6 +52,14 @@ curl -s -H "Authorization: Bearer $TOKEN" \
   "https://sentry.io/api/0/projects/$ORG/$PROJECT/issues/?query=is:resolved&statsPeriod=14d&limit=100"
 ```
 
+### Read the prior reports (regression baseline)
+
+Before triaging, **read the most recent previous triage-decision report** (and error report) if any exist in `docs/technical/sentry/` and `docs/product/{Project}_Sentry_Error_Report.md`. List the folder, take the latest-dated triage file, and read it in full.
+
+Build a lookup of every Sentry `shortId` a prior report marked **resolved**, **already fixed**, or **already handled**, along with the date of that report. For each still-unresolved issue now, check whether its signature appears in that lookup. If an issue that was previously closed/dismissed is unresolved again **and has events dated after the prior report** (Sentry re-opens resolved issues on recurrence, or the same signature reappears under a new `shortId`/`title`), it is a **regression** — flag it. This is the whole point: a fix or a dismissal that did not hold must not be silently re-resolved a second time.
+
+Carry the regression flags into 1.6 and 1.7.
+
 ## 1.3 Filter out development noise
 
 Exclude issues that are clearly local development artifacts:
@@ -154,7 +162,68 @@ Issue recommendation rules:
 - Include all related Sentry IDs so they can be linked/resolved when the fix ships
 - Assign priority: P1 = page crashes or data loss, P2 = broken functionality affecting multiple users, P3 = edge cases or low-volume errors
 
-## 1.6 Resolve non-actionable issues in Sentry
+## 1.6 Write the triage-decision report
+
+**Always create this report, on every run** — even when nothing is recommended. It is the auditable companion to the error report: it records *why* every unresolved issue was turned into a hotfix, left open, already-fixed, already-handled, or resolved as non-actionable, so each call can be challenged later.
+
+Write it to `docs/technical/sentry/{Project}_Sentry_Triage_Decisions_YYYY-MM-DD.md` in the docs repo (create the `sentry/` folder if absent; use the Docs Repo path and today's date). Use plain hyphens, never em dashes.
+
+Structure:
+
+```markdown
+# Sentry Triage Decisions - YYYY-MM-DD
+
+Companion to `{Project}_Sentry_Error_Report.md`. Explains why each of the N unresolved errors was turned into a hotfix, left open, or resolved as non-actionable.
+
+Project: `<project-slug>` | Org: `<org-slug>` | Stats window: 14 days
+
+## Decision rubric
+
+An error became a **hotfix** only if all of these held:
+1. A code change can fix or mitigate it (the failure is in our code, not a browser/extension/external service/network).
+2. It is not already fixed (no shipped commit/hotfix addresses it - check git log + last-seen date vs the fix date).
+3. It is not already handled (the product does not already degrade gracefully by design).
+4. It is live or reproducible (still recurring, or with a clear repro path - not a stale one-off).
+5. It is worth the blast radius (user-facing impact or extreme volume justifies a hotfix over a backlog item).
+
+Otherwise it was **resolved in Sentry** (failed rule 1) or marked **already fixed** / **already handled** (failed rule 2 / 3). Resolving keeps the unresolved queue 1:1 with open hotfixes and is reversible - recurrence re-opens the issue.
+
+**Regression override (from the prior-report baseline in 1.2):** if an issue was marked resolved / already-fixed / already-handled in a prior report but is recurring now with newer events, it is a **regression** and rule 2/3 no longer excuse it - the previous fix or dismissal did not hold. File it as a hotfix (escalate priority: a fix that regressed is at least P2), reference the prior report's decision and date, and explicitly say what was tried before and why it came back. Never re-apply the same "already fixed / already handled / resolved" verdict to a signature that has already come back once.
+
+## Outcome summary
+
+| Outcome | Count | Events |
+|---|---|---|
+| Hotfix filed (#NNNN) | ... | ... |
+| Already fixed by a shipped hotfix | ... | ... |
+| Already handled by design | ... | ... |
+| Resolved - non-actionable | ... | ... |
+| **Total** | **N** | **...** |
+
+## Per-issue decisions
+
+| Sentry ID | Events | Users | Error | Decision | Why |
+|---|---|---|---|---|---|
+| <ID> | ... | ... | <title> | **<FIX #NNNN / ALREADY FIXED / ALREADY HANDLED / RESOLVE: category>** | <one-line reason> |
+
+(List every unresolved issue. Group a large same-signature cluster into one summarized block + the ID list, rather than dozens of near-identical rows.)
+
+## Regressions vs the prior report
+
+Signatures a previous report marked resolved / already-fixed / already-handled that are recurring now (see 1.2). For each: the prior verdict and its date, what was tried, and the new decision (always a hotfix - escalated). If there are none, say so explicitly ("No regressions against <prior report date>.").
+
+| Sentry ID | Prior verdict (date) | Events since | New decision | Note |
+|---|---|---|---|---|
+| <ID> | RESOLVE/ALREADY FIXED (YYYY-MM-DD) | ... | **FIX #NNNN** | <what came back and why> |
+
+## Notable judgement calls
+
+Call out the non-obvious decisions - a high-volume error that was *not* fixed, an error that looked transient but was filed, a cluster kept open rather than resolved - with the reasoning, so they can be challenged.
+```
+
+Fill every table from the Phase 1 data. The per-issue decisions must account for **all** unresolved issues (the count must reconcile with 1.2). Commit the report to the docs repo.
+
+## 1.7 Resolve non-actionable issues in Sentry
 
 Resolve all unresolved Sentry issues that are **not** in the Recommended Issues table. These are transient, browser-extension, or opaque errors that don't warrant a fix.
 
@@ -167,6 +236,8 @@ sentry-cli issues resolve \
 This keeps the unresolved list clean - only issues with matching GitHub hotfixes remain open.
 
 Also resolve any issues where the fix has **already shipped** (e.g. check recent commits/migrations for fixes that landed but the Sentry issue was never closed).
+
+**Do NOT resolve a regression** (an issue flagged in 1.2 as recurring after a prior resolve/fix). Those get a hotfix instead and stay open until the new fix ships - re-resolving a signature that already came back once just hides it again.
 
 List which issues were resolved and why (transient, browser extension, already fixed, etc.).
 
@@ -304,7 +375,8 @@ Add each new issue to the current month's fixes file in the docs repo (check pro
 After both phases complete, output a combined summary:
 
 1. **Report stats:** unresolved vs resolved count, issues resolved in Sentry
-2. **Issues created:** table with issue numbers, priorities, Sentry IDs, events, and root causes
-3. **Next step:** remind to run `/execute #NNN` on individual issues
+2. **Reports written:** the error report (1.5) and the triage-decision report (1.6), with their paths
+3. **Issues created:** table with issue numbers, priorities, Sentry IDs, events, and root causes
+4. **Next step:** remind to run `/execute #NNN` on individual issues
 
 **STOP** - Do not implement any fixes. Wait for user to run `/execute` on individual issues.
