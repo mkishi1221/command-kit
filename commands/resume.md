@@ -13,26 +13,28 @@ This command assumes `/execute` or `/iterate` was already run.
 ## Workflow (execute all steps without stopping)
 
 1. **Assess current state** — Identify the feature branch, issue number, and how far `/execute` got.
+   - **Read the progress marker first** — check `<scratchpad>/execute-progress-issue-<number>.md` (the Scratchpad Directory from project.md, falling back to `/tmp`). If present, it records the furthest milestone `/execute` reached (`branched`/`implemented`/`tested`/`checks-passed`/`pushed`/`pr-opened`); treat it as the primary signal for where to resume, corroborated by the git/PR/issue state below. If absent, infer state from git and the PR as usual.
    - **Understand full PR scope** — Run `git log <base-branch>..HEAD --oneline` and `git diff <base-branch>...HEAD --stat` to see ALL commits and ALL changed files on this branch, not just recent commits. The full branch diff is the scope of work — any commit pushed to this branch (whether via `/execute`, `/iterate`, manual work, or other means) is part of the PR.
+   - **Reconcile scope against the plan — this is where tests get dropped.** Diff the ACTUAL branch against the issue's original plan: its implementation steps, `## Test Plan`, and `## Coverage Decision` (if present). Explicitly list every file and behaviour now in the diff that the original plan did NOT anticipate — scope added by `/iterate`, manual edits, or mid-flight creep. These unplanned changes are exactly the ones that ship untested, because the Test Plan only named the originally-planned work, so they are invisible to a test pass that follows the plan. Carry this list into step 2 and give each item a test or a recorded manual-verify reason, same as a planned file. If scope grew materially, say so to the user and update the issue/PR Test Plan to match the real diff rather than leaving a stale plan.
    - **Load research context** — Fetch the GitHub issue and check if it references a scratchpad file (look for a `## Research Context` section with a `**Scratchpad:**` path). If found, read the scratchpad file to recover research findings. Also check if a **Scratchpad Directory** is configured in project.md and look for a file matching this issue's topic there.
    - If a **Design System** doc is configured in project.md, check if the current code contradicts it. If so, ask the user if the Design System doc should be updated. Do not proceed until resolved.
    - If `/execute` already got past writing tests, **critically evaluate the existing tests**: are they comprehensive enough? Consider: are all key code paths covered (happy path, error cases, edge cases)? Are there untested branches or conditions? Do the tests verify behavior, not just that code runs without errors? If `/iterate` changed the code, tests may be invalidated. **Start again from step 2** to fill any gaps.
    - If `/execute` stopped before writing tests, pick up from where it left off.
 
-2. **Write comprehensive tests** for the current code:
-   - Unit tests for individual functions/components
-   - Integration tests for feature workflows
-   - Follow the project's existing testing patterns and conventions
+2. **Write comprehensive tests for the ENTIRE current diff — not just the original plan.** Cover every changed file from step 1, giving the unplanned/scope-added changes the same treatment as planned ones (they are the most likely to be missing a test):
+   - Choose the test type that actually exercises each change: unit | integration | component (UI interaction) | db/RLS (pgTAP) | e2e — not the one easiest to mock. Stateful UI (wizard, dialog, interactive table) needs a component test; a new or changed RLS policy needs a db/RLS (pgTAP) test running as the real roles (mandatory — a mocked integration test cannot prove denial).
+   - **Per-file coverage decision:** each changed source file must EITHER be exercised by a test OR be explicitly recorded as manual-verify only with a one-line reason. A scope-added file with neither is a dropped test — the exact failure this step exists to catch.
+   - Follow the project's existing testing patterns and conventions.
 
 3. **Run targeted CI checks — STOP and fix ALL failures before proceeding. Do NOT push code that fails any check.**
    - `npx tsc --noEmit`
    - `npm run lint`
    - `npx vitest run --changed origin/<base-branch>` (only tests touching changed files; finishes in seconds)
    - **Database tests (only when the branch touches database code):** if `git diff --name-only origin/<base-branch>...HEAD` includes migrations, RLS policies, SQL functions, or database test files (for Supabase projects: anything under `supabase/`), run the database test suite locally — `supabase test db`, starting the local stack first (`supabase start`) if it is not running. Neither tsc/lint/vitest nor the pre-push hook covers these; CI runs them as a separate job, so a broken schema or RLS expectation otherwise surfaces only after push.
-   - **Do NOT run the full `npm test` suite or `npm run build` locally** — the project's pre-push hook runs the full test suite before push, and CI runs the build.
+   - **Do NOT run `npm run build` locally** — CI runs the build. For the full test suite, do NOT assume a hook runs it: check what the `pre-push` hook actually does (many only run a migration/drift check). If nothing runs the full suite before push, CI is the sole full-suite gate, so run a broader local pass for changes touching shared code that `--changed` under-selects.
    - **If ANY check fails:** fix the issue, then re-run ALL checks from the beginning. Repeat until all pass. Never push with known failures.
 
-4. **Run `npm audit`** if this branch changed dependencies (`git diff --name-only origin/<base-branch>...HEAD` includes `package.json`/`package-lock.json`) — CI gates on it, so it stays before push. Skip when the lockfile is unchanged.
+4. **Run the dependency audit** if this branch changed dependencies (`git diff --name-only origin/<base-branch>...HEAD` includes `package.json`/`package-lock.json`) — run the SAME audit command CI gates on, mirroring its scope and allowlist (a plain `npm audit --audit-level=high` can report dev-only or allowlisted advisories CI ignores, a false failure). It stays before push. Skip when the lockfile is unchanged.
 
 5. **Commit** with detailed message (reference the issue: "Closes #<issue_number>", no Claude footer)
 

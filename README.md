@@ -79,6 +79,7 @@ See [docs/getting-started.md](docs/getting-started.md) for full setup, and [docs
 | `/wcag-audit` | Audit against WCAG AA: contrast, semantics, labels, focus, color |
 | `/compliance-audit` | Audit the codebase against legal and compliance documents |
 | `/microcopy-audit` | Audit UI microcopy for ambiguity and inconsistent terms |
+| `/test-coverage-audit` | Audit test coverage: inventory, measured coverage, quality, critical gaps, CI cost |
 
 ### Sprints and docs
 | Command | What it does |

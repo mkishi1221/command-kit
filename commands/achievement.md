@@ -37,19 +37,21 @@ Launch a single Agent with this prompt (substitute `$SCRATCH` with the actual pa
 >    - If no tracker exists for the effective month, note this and find the previous month's tracker to use as a template
 > 4. **Find the last recorded date** by scanning for the most recent day entry heading (e.g., `### Day N · Build Day M: ...`)
 >    - Record the last Day number, Build Day number, and calendar date
-> 5. **Identify all dates needing entries:**
->    - Check every calendar day from the day after the last recorded date through the effective date
+>    - Also capture which PR numbers, issue numbers, and commits that existing entry already lists. The last day may have been recorded earlier in the day, before more work shipped, so its entry can be incomplete.
+> 5. **Identify all dates needing entries or updates:**
+>    - Check every calendar day from the last recorded date (INCLUSIVE) through the effective date. Do NOT start at the day after — the last recorded day may have shipped more work after the previous run, and that work must still be captured.
 >    - For each date, run: `gh pr list --state merged --search "merged:{date}" --json number,title --limit 100`
 >    - And: `gh issue list --state closed --search "closed:>={date}" --search "closed:<={date}" --json number,title --limit 100`
 >    - And: `git log --oneline --since="{date} 04:00" --until="{next_date} 04:00"`
->    - A date needs an entry if it has any PRs, issues, or commits
->    - List all dates that need entries (skip dates with zero activity)
+>    - For the **last recorded date**: compare the activity found against what its existing entry already lists (from step 4). If there is activity not yet captured, mark it as an **update** to the existing Day entry. If everything is already captured, skip it.
+>    - For **every date after the last recorded date**: any PRs, issues, or commits mean it needs a **new** entry.
+>    - List all dates that need entries or updates, tagging each as "new" or "update existing Day N" (skip dates with zero new activity)
 > 6. **Write to `$SCRATCH/scout.md`:**
 >    - Effective date
 >    - Tracker file path
 >    - Whether a new tracker file needs to be created (and template path if so)
 >    - Last Day number, Build Day number, and date
->    - List of dates needing entries with their quick activity summary (PR count, issue count, commit count)
+>    - List of dates needing entries or updates, each tagged "new" or "update existing Day N", with a quick activity summary (PR count, issue count, commit count); for an update, note which items are new since the existing entry
 >    - Current Week number from tracker (for week grouping)
 >    - The full path to the docs repo (if configured)
 >    - The GitHub repo identifier (owner/repo)
@@ -159,10 +161,12 @@ If any files are missing after all agents have completed, re-launch agents for j
 
 Read all files from `$SCRATCH/` and assemble the updated tracker.
 
-For each date needing an entry (from scout.md), create a day entry using data from main-repo.md and docs-repo.md:
+For each date needing an entry or update (from scout.md), use data from main-repo.md and docs-repo.md:
 
-- **Increment Day and Build Day counters** from the last recorded values (only days with actual work get numbered)
-- **Week grouping:** When a date starts a new ISO week, add a new `## Week N` heading
+- **New dates** get a new day entry:
+  - **Increment Day and Build Day counters** from the last recorded values (only days with actual work get numbered)
+  - **Week grouping:** When a date starts a new ISO week, add a new `## Week N` heading
+- **Updates to the last recorded date** (work that shipped after the previous run) are merged into that date's existing entry in place — do NOT create a second entry and do NOT increment Day/Build Day. Add the newly-found PRs, issues, commits, and accomplishments to the existing bullets (avoid duplicating items already listed), and refresh its Focus if the new work changes it.
 
 Each day entry should include:
 - **Focus:** Brief description of the main focus area (derive from PRs and commits)

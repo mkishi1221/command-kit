@@ -142,18 +142,18 @@ If a **Scratchpad Directory** is configured in project.md, write a research cont
 Using all the compiled research, estimate the size of this feature:
 - Count the number of files to be created or modified
 - Estimate total lines changed (additions + deletions)
-- Categorize the scope:
-  - **S** (Small): 1-3 files, ~100-200 lines changed, single concern → 1 PR
-  - **M** (Medium): 4-8 files, ~300-500 lines changed, 2-3 concerns → 1-2 PRs
-  - **L** (Large): 9-15 files, ~500-1000 lines changed, multiple concerns → 2-3 PRs
-  - **XL** (Extra Large): 16+ files, 1000+ lines changed, cross-cutting concerns → 3+ PRs
-- Present the scope estimate clearly: `Scope: M (~6 files, ~400 changes across 2 concerns)`
+- Categorize the scope by PR line-change count (the decider):
+  - **S** (Small): <500 lines changed → 1 PR (ideal)
+  - **M** (Medium): 500–800 lines changed → 1 PR (acceptable — add a **Justification:** line)
+  - **L** (Large): 801–1000 lines changed → split into multiple S/M issues
+  - **XL** (Extra Large): >1000 lines changed → split into multiple S/M issues
+- Present the scope estimate clearly: `Scope: M (~6 files, ~650 lines across 2 concerns)`
 
 ### 7. Task decomposition
 
 Decide whether to split based on actual size:
-- **Small features (S/M scope, under ~500 lines) → 1 issue, 1 PR.** Don't split for the sake of splitting.
-- **Large features (L/XL scope, over ~500 lines) → split into multiple issues**, one per PR, targeting ~500 lines each. But **visual verifiability takes priority over the line limit** — it's OK to exceed ~500 lines if splitting would produce PRs that can't be independently verified.
+- **Small features (S/M scope, under ~800 lines) → 1 issue, 1 PR.** Don't split for the sake of splitting (M adds a **Justification:** line).
+- **Large features (L/XL scope, over ~800 lines) → split into multiple S/M issues**, one per PR. But **visual verifiability takes priority over the line limit** — it's OK for a PR to exceed the band if splitting would produce PRs that can't be independently verified.
 - Each issue must be **independently shippable** — the app works correctly after merging each PR
 - If splitting, order issues so each builds on the previous one
 - **Migrations are NOT separate issues** — include migrations in the PR that needs the new schema. Don't create standalone "database migration" issues.
@@ -228,8 +228,10 @@ Present the plan including:
 - **Test plan** — for each testable concern, specify:
   - Test file path (new or existing)
   - Scenario description (what the test verifies)
-  - Type: unit | integration
+  - Type: unit | integration | component (UI interaction) | db/RLS (pgTAP) | e2e — pick the type that actually exercises the concern, not the one easiest to mock. Stateful UI (a wizard, dialog, or interactive table) needs a **component** test; a new or changed RLS policy needs a **db/RLS (pgTAP)** test that runs as the real roles, because a mocked integration test cannot prove denial; a flow that only holds together across steps needs an **e2e** test.
   - Cover: happy path, error states, edge cases, and access control (RLS/auth)
+  - **If a migration adds or changes an RLS policy, a db/RLS (pgTAP) test item is mandatory** (mirrors `/execute`'s RLS-test gate) — never fold it into a mocked integration test.
+  - **Per-file coverage decision** — the code breakdown already names every file to create/modify, so for each new source file EITHER name a test item that exercises it OR mark it **manual-verify only** with a one-line reason (e.g. "upload widget — covered by the e2e/manual flow, not economically unit-testable"). A recorded manual-verify decision is fine; an unspoken gap is not. Interactive UI is where coverage silently falls through, so be explicit here.
 - Wait for user approval before proceeding
 
 ### 9. Create GitHub issues
@@ -267,10 +269,13 @@ Create issues with `gh issue create` — one issue per PR:
     ## Test Plan
     - [ ] Test: [description of what to test]
       - File: [test file path]
-      - Type: unit | integration
+      - Type: unit | integration | component | db/RLS (pgTAP) | e2e
       - Scenario: [what the test verifies]
+
+    ## Coverage Decision
+    - [new source file]: covered by [test item above] — OR — manual-verify only: [one-line reason]
     ```
-    Include happy path, error states, edge cases, and access control tests as applicable.
+    Include happy path, error states, edge cases, and access-control tests as applicable. A migration that adds or changes an RLS policy MUST have a db/RLS (pgTAP) item. Every new source file the issue creates must appear in the Test Plan or the Coverage Decision list — no silent gaps.
   - **Review Checklist section** — include the review checklist from the plan so `/execute` addresses these proactively and `/review` finds nothing:
     ```
     ## Review Checklist
